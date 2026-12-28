@@ -1,38 +1,56 @@
-// One Pi tool per discovered MCP tool — the whole point of the extension.
-// Tool names arrive namespaced (zagrajmy_<tool>) so they can't shadow Pi's
-// built-ins, and results pass through as text blocks the model reads as-is.
-
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { GoblinConfig } from "./config";
-import type { McpContentBlock, PiExtensionContext, PiToolDefinition, PiToolResult } from "./types";
-
 import { McpClient } from "./mcp-client";
 
-const asText = (blocks: McpContentBlock[]): PiToolResult["content"] =>
-  blocks.map((block) => ({
-    type: "text",
-    text:
-      block.type === "text" && typeof block.text === "string" ? block.text : JSON.stringify(block),
-  }));
+const reads = new Set([
+  "list_events",
+  "get_event",
+  "list_sessions",
+  "list_spaces",
+  "list_tracks",
+]);
 
-export const registerZagrajmyTools = async (
-  context: PiExtensionContext,
-  config: GoblinConfig,
-): Promise<number> => {
+export async function organizerTools(config: GoblinConfig) {
   const client = new McpClient(config);
   await client.initialize();
-  const tools = await client.listTools();
-
-  for (const tool of tools) {
-    const definition: PiToolDefinition = {
-      name: `zagrajmy_${tool.name}`,
-      description: tool.description ?? `Zagrajmy MCP tool ${tool.name}`,
-      parameters: tool.inputSchema,
-      execute: async (args) => {
-        const result = await client.callTool(tool.name, args);
-        return { content: asText(result.content), isError: result.isError ?? false };
-      },
-    };
-    context.registerTool(definition);
+  const available = (await client.listTools()).filter((tool) =>
+    reads.has(tool.name),
+  );
+  if (!available.some((tool) => tool.name === "list_events")) {
+    throw new Error("Organizer MCP is missing list_events");
   }
-  return tools.length;
-};
+
+  async function call(name: string, args: Record<string, unknown>) {
+    if (!available.some((tool) => tool.name === name))
+      throw new Error("Tool not available");
+    console.info("kobold.mcp", { name });
+    const result = await client.callTool(name, args);
+    if (result.isError) throw new Error(`Organizer MCP rejected ${name}`);
+    const output = result.content.map((block) => ({
+      type: "text" as const,
+      text:
+        block.type === "text" && typeof block.text === "string"
+          ? block.text
+          : JSON.stringify(block),
+    }));
+    return { output };
+  }
+
+  const extension = defineExtension({
+    name: "zagrajmy-organizer",
+    tools: available.map((tool) =>
+      defineTool({
+        name: `zagrajmy_${tool.name}`,
+        description: tool.description ?? tool.name,
+        parameters: tool.inputSchema,
+        replay: "unsafe",
+        execute: (args) => {
+          if (!args || typeof args !== "object" || Array.isArray(args))
+            throw new Error("Invalid tool arguments");
+          return call(tool.name, Object.fromEntries(Object.entries(args)));
+        },
+      }),
+    ),
+  });
+  return { extension, call };
+}

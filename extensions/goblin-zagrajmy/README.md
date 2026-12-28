@@ -1,32 +1,7 @@
-# goblin-zagrajmy
+# Zagrajmy for Pi Durable
 
-Pi extension scaffolding for Goblin, the coding agent employee. One job: give
-the agent the Zagrajmy MCP server as its only tool surface — the extension
-discovers the server's tools at startup and registers one Pi tool per MCP
-tool, so tool growth happens server-side (ludamus's [`docs/agents/mcp.md`](https://github.com/zagrajmy/ludamus/blob/main/docs/agents/mcp.md)) and never
-here.
+The organizer bridge discovers tools at startup and exposes only the event
+reads listed in `src/bridge.ts`. New MCP tools stay unavailable until reviewed.
+Credentials are read per call. Interrupted calls are not replayed.
 
-Design decisions live in [docs/employees.md](../../docs/employees.md).
-
-## Status
-
-Scaffolding only — not wired into any runtime; CI typechecks it:
-
-- `src/mcp-client.ts` — thin JSON-RPC client for the MCP streamable HTTP
-  transport (initialize, tools/list, tools/call). No SDK dependency; the
-  wire format is small enough to speak directly, which keeps the isolate
-  bundle lean.
-- `src/bridge.ts` — turns discovered MCP tools into Pi tool registrations.
-- `src/types.ts` — structural types for the slice of Pi's extension API this
-  package touches, stated locally until the real `@mariozechner/pi`
-  dependency is added (Act I of the campaign plan). When it lands, these
-  types get replaced by the package's own and any drift becomes a compile
-  error.
-- `src/config.ts` — environment contract. The token is read per call and
-  never cached: in the target deployment the secrets-broker Actor injects
-  short-lived credentials, so a cached value would just be a stale leak.
-
-Tests are deferred until the Pi dependency pins the real API — asserting
-against our own structural types would only test the mirror. Typecheck:
-
-    npx tsc -p extensions/goblin-zagrajmy
+Run `npm test` from the repository root.
