@@ -17,7 +17,35 @@ npm test
 Tests start a local Rivet Engine on loopback port 16429. The Discord events,
 model responses and organizer MCP server are fixtures. No credentials needed.
 
-## Run
+## Personal mode: Continue with ChatGPT
+
+Run this on your own machine with one Discord operator and a private
+channel. Don't share a personal plan with a team. For remotely hosted apps,
+[request access from OpenAI](https://openai.com/form/sign-in-with-chatgpt-interest/).
+This mode uses Pi on a local Rivet Engine, not an agentOS VM.
+
+Configure Discord and the organizer MCP as below. Use your own Discord user
+ID, not the bot ID. Stop other Kobold instances using the same bot.
+
+```sh
+export DISCORD_OPERATOR_IDS=your_numeric_discord_user_id
+unset OPENAI_API_KEY RIVET_ENDPOINT RIVET_NAMESPACE RIVET_TOKEN
+npm run chatgpt:login
+npm run start:personal
+```
+
+Open the printed URL in a browser on the same host and approve ChatGPT plan
+usage. Pi handles the callback at `127.0.0.1:1455`. For a headless self-hosted
+machine, forward that port over SSH before login. Never post the callback URL
+or any token in Discord. The link expires after ten minutes.
+
+The local engine listens on loopback port 16428. Keep the host ID and
+operator credentials in `~/.config/zagrajmy/kobold/` private. Pi refreshes
+tokens automatically; only the access token reaches the model client.
+Run `npm run chatgpt:logout` with the same operator ID to remove the local
+login. Revoke the grant in ChatGPT settings to disconnect completely.
+
+## Team mode: metered API key
 
 Install **Kobold** (1586547614994927872) in the team server with the bot
 scope. Grant View Channel, Read Message History and Send Messages only in
@@ -48,7 +76,7 @@ checks the switch. `@Kobold resume` reopens it. These don't call the model.
 
 Pi deduplicates submissions by Discord message ID. Discord nonces suppress
 recent duplicate replies. A gateway crash can still lose an outbound reply.
-There is no durable Discord outbox, subscription login or Executor access yet.
+There is no durable Discord outbox or Executor access yet.
 
 ## Separate agentOS check
 

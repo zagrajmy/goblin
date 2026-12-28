@@ -8,11 +8,15 @@
     "check:agentos": "node server/check-agentos.mjs",
     "start": "tsx server/start.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --import tsx --test --test-timeout=30000 --test-force-exit tests/*.test.ts"
+    "test": "node --import tsx --test --test-timeout=30000 --test-force-exit tests/*.test.ts",
+    "chatgpt:login": "tsx server/sign-in.ts login",
+    "chatgpt:logout": "tsx server/sign-in.ts logout",
+    "start:personal": "tsx server/start.ts --personal"
   },
   "dependencies": {
     "@earendil-works/chord": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
     "@earendil-works/pi-durable": "1.7.0",
     "@earendil-works/pi-telemetry": "1.7.0",
     "@rivet-dev/agentos": "0.4.9",

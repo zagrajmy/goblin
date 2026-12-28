@@ -6,6 +6,7 @@ import { createClient } from "rivetkit/client";
 import { organizerTools, readConfig } from "../extensions/goblin-zagrajmy/src";
 import { discordTools, handleMention, type Team } from "./discord";
 import { koboldActor, askKobold } from "./kobold";
+import { ChatGPT, personalOperator } from "./chatgpt";
 
 const koboldId = "1586547614994927872";
 
@@ -26,12 +27,28 @@ async function start() {
     ),
   };
   const botToken = required("DISCORD_TOKEN");
-  const connection = {
-    endpoint: "https://api.rivet.dev/",
-    namespace: required("RIVET_NAMESPACE"),
-    token: required("RIVET_TOKEN"),
-  };
-  const openai = required("OPENAI_API_KEY");
+  const owner = process.argv.includes("--personal")
+    ? personalOperator(
+        process.env.DISCORD_OPERATOR_IDS,
+        process.env.OPENAI_API_KEY,
+      )
+    : undefined;
+  const key = owner
+    ? ["personal", owner, team.guild, team.channel]
+    : [team.guild, team.channel];
+  const model = owner
+    ? await new ChatGPT(owner).model(key)
+    : {
+        model: "openai/gpt-5-mini",
+        apiKeys: { openai: required("OPENAI_API_KEY") },
+      };
+  const cloud = owner
+    ? undefined
+    : {
+        endpoint: "https://api.rivet.dev/",
+        namespace: required("RIVET_NAMESPACE"),
+        token: required("RIVET_TOKEN"),
+      };
   const discord = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
   });
@@ -42,17 +59,24 @@ async function start() {
   // SAFETY: only this gateway process may invoke the built-in Pi actions.
   const access = randomUUID();
   const registry = setup({
-    ...connection,
-    use: {
-      kobold: koboldActor(tools, access, {
-        model: "openai/gpt-5-mini",
-        apiKeys: { openai },
-      }),
-    },
+    ...(cloud ?? {
+      startEngine: true,
+      engineHost: "127.0.0.1",
+      enginePort: 16428,
+      namespace: "default",
+      token: "default",
+    }),
+    use: { kobold: koboldActor(tools, access, model) },
   });
   await registry.startAndWait();
-  const client = createClient<typeof registry>(connection);
-  const actor = client.kobold.getOrCreate([team.guild, team.channel], {
+  const client = createClient<typeof registry>(
+    cloud ?? {
+      endpoint: "http://127.0.0.1:16428",
+      namespace: "default",
+      token: "default",
+    },
+  );
+  const actor = client.kobold.getOrCreate(key, {
     params: access,
   });
 
@@ -79,7 +103,10 @@ async function start() {
 
 start().catch((error) => {
   console.error(
-    error instanceof Error && /^Missing [A-Z_]+$/.test(error.message)
+    error instanceof Error &&
+      /^(Missing [A-Z_]+$|Run npm run chatgpt:login$|Set DISCORD_OPERATOR_IDS |Unset OPENAI_API_KEY )/.test(
+        error.message,
+      )
       ? error.message
       : "Kobold startup failed. Check the server environment and service connectivity.",
   );
