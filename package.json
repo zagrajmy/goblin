@@ -8,10 +8,10 @@
     "check:agentos": "node server/check-agentos.mjs",
     "start": "tsx server/start.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --import tsx --test --test-timeout=30000 --test-force-exit tests/*.test.ts",
+    "test": "node --import tsx --test --test-timeout=30000 --test-force-exit --test-concurrency=1 tests/*.test.ts",
     "chatgpt:login": "tsx server/sign-in.ts login",
     "chatgpt:logout": "tsx server/sign-in.ts logout",
-    "start:personal": "tsx server/start.ts --personal"
+    "start:local": "tsx server/start.ts --local"
   },
   "dependencies": {
     "@earendil-works/chord": "1.7.0",

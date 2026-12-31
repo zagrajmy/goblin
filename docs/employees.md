@@ -94,8 +94,9 @@ with the Cloudflare Vite plugin, explicitly not Django.
 **Memory: not OptChat.** OptChat's compressed-tree chat memory was
 considered and is not used for either agent.
 
-**Auth & spend.** Team Kobold uses a dedicated metered API key, not
-a shared personal subscription. Limit spend before deployment.
+**Auth & spend.** Kobold runs on a ChatGPT plan through *Continue with
+ChatGPT*. One `chatgpt` actor per instance owns the login and its refresh
+token. A metered API key is the alternative. Limit spend before using one.
 
 ## Where things live
 

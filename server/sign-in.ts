@@ -1,27 +1,44 @@
-import { ChatGPT, personalOperator } from "./chatgpt";
+import { createClient } from "rivetkit/client";
+import type { Kobolds } from "./start";
+import { signIn } from "./chatgpt";
+import { readInstance, rivetConnection } from "./config";
 
-try {
-  const operator = personalOperator(
-    process.env.DISCORD_OPERATOR_IDS,
-    undefined,
+async function main() {
+  const instance = readInstance(process.env);
+  const client = createClient<Kobolds>(
+    rivetConnection(process.env, process.argv),
   );
-  const auth = new ChatGPT(operator);
-  if (process.argv[2] === "logout") {
-    await auth.logout();
-    console.log(
-      "Removed the local ChatGPT login. Revoke app access in ChatGPT settings.",
+  try {
+    const login = client.chatgpt.getOrCreate([instance.id], {
+      params: instance.access,
+    });
+    if (process.argv.includes("logout")) {
+      await login.clear();
+      console.log(
+        `Removed ${instance.name}'s ChatGPT login. Revoke app access in ChatGPT settings.`,
+      );
+      return;
+    }
+    // Reaches the actor first, so a wrong key or stopped server fails before
+    // the browser opens.
+    const hostId = await login.hostId();
+    const credential = await signIn(
+      hostId,
+      `Zagrajmy ${instance.name}`,
+      (url) => console.log("Continue with ChatGPT in your browser:\n" + url),
     );
-  } else {
-    await auth.login((url) =>
-      console.log("Continue with ChatGPT in your browser:\n" + url),
-    );
-    console.log(
-      "Connected. Run npm run start:personal without OPENAI_API_KEY.",
-    );
+    await login.save(credential);
+    console.log(`Connected. ${instance.name} now uses your ChatGPT plan.`);
+  } finally {
+    await client.dispose();
   }
-} catch {
+}
+
+main().catch((error) => {
   console.error(
-    "ChatGPT authentication failed. Check DISCORD_OPERATOR_IDS, local port 1455 and plan access.",
+    error instanceof Error && /^(Missing [A-Z_]+$|KOBOLD_)/.test(error.message)
+      ? error.message
+      : "ChatGPT sign-in failed. Check that Kobold is running with the same KOBOLD_* and RIVET_* values, that port 1455 is free, and that your plan has access.",
   );
   process.exitCode = 1;
-}
+});

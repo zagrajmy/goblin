@@ -92,27 +92,31 @@ test("a private Rivet actor writes through MCP once per Discord mention", async 
   );
   const key = randomUUID();
   const access = randomUUID();
-  const kobold = koboldActor(tools, access, {
-    model: "fixture/local",
-    apiKeys: { fixture: "fake" },
-    providers: {
-      fixture: {
-        baseUrl,
-        api: "openai-completions",
-        models: [
-          {
-            id: "local",
-            name: "Local",
-            reasoning: false,
-            input: ["text"],
-            contextWindow: 32000,
-            maxTokens: 1024,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          },
-        ],
+  const kobold = koboldActor(
+    tools,
+    { name: "Kobold Admin", access },
+    {
+      model: "fixture/local",
+      apiKeys: { fixture: "fake" },
+      providers: {
+        fixture: {
+          baseUrl,
+          api: "openai-completions",
+          models: [
+            {
+              id: "local",
+              name: "Local",
+              reasoning: false,
+              input: ["text"],
+              contextWindow: 32000,
+              maxTokens: 1024,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            },
+          ],
+        },
       },
     },
-  });
+  );
   const registry = setup({
     use: { kobold },
     engineHost: "127.0.0.1",
@@ -131,6 +135,10 @@ test("a private Rivet actor writes through MCP once per Discord mention", async 
   const actor = client.kobold.getOrCreate([key], { params: access });
   const ask = askKobold(actor);
   assert.equal(await ask("status", "1"), "Ready.");
+  const signedOut = askKobold(actor, async () => false);
+  assert.match(await signedOut("status", "1"), /chatgpt:login/);
+  assert.match(await signedOut("Events?", "1"), /chatgpt:login/);
+  assert.deepEqual(calls, []);
   await ask("pause", "2");
   assert.match(await ask("Events?", "3"), /Paused/);
   assert.deepEqual(calls, []);
@@ -142,7 +150,7 @@ test("a private Rivet actor writes through MCP once per Discord mention", async 
   await ask("resume", "4");
   const { id } = await actor.harness.root();
   const agent = await actor.conversation.agent(id);
-  assert.match(agent.instructions ?? "", /Kobold/);
+  assert.match(agent.instructions ?? "", /You are Kobold Admin,/);
   assert.deepEqual(agent.tools, ["zagrajmy_create_space"]);
   const team = { guild: "123", channel: "456", operators: new Set(["789"]) };
   const message = {

@@ -1,126 +1,149 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import {
-  ModelRuntime,
-  readStoredCredential,
-} from "@earendil-works/pi-coding-agent";
-import type { PiCredentialSource, PiModelOptions } from "@rivet-dev/pi";
+  createModels,
+  InMemoryCredentialStore,
+  type Credential,
+} from "@earendil-works/pi-ai";
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { PiModelOptions, PiProviderCredential } from "@rivet-dev/pi";
+import { actor, UserError, type Registry } from "rivetkit";
+import { db, type RawAccess } from "rivetkit/db";
+import { privateOnly } from "./config";
 
-export function personalOperator(
-  ids: string | undefined,
-  apiKey: string | undefined,
+const provider = "openai";
+// Pi rejects a refreshed token that expires within five minutes.
+const minValidityMs = 10 * 60_000;
+
+/** Runs the browser sign-in on this machine and returns the login. */
+export function signIn(
+  hostId: string,
+  agentName: string,
+  showUrl: (url: string) => void,
 ) {
-  if (apiKey) throw new Error("Unset OPENAI_API_KEY for personal mode");
-  if (!ids || !/^\d+$/.test(ids))
-    throw new Error("Set DISCORD_OPERATOR_IDS to your single Discord user ID");
-  return ids;
+  const models = createModels({ credentials: new InMemoryCredentialStore() });
+  models.setProvider(openaiProvider());
+  return models.login(
+    provider,
+    "oauth",
+    {
+      signal: AbortSignal.timeout(600_000),
+      notify(event) {
+        if (event.type === "auth_url") showUrl(event.url);
+      },
+      // SAFETY: accept only the SDK's loopback callback, never a pasted code.
+      prompt: ({ signal }) =>
+        new Promise<string>((_, reject) => {
+          const cancel = () => reject(new Error("ChatGPT sign-in cancelled"));
+          if (!signal || signal.aborted) cancel();
+          else signal.addEventListener("abort", cancel, { once: true });
+        }),
+    },
+    { agentName, getDeviceId: () => hostId },
+  );
 }
 
-async function installationId(dir: string) {
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  const path = join(dir, "host-id");
-  try {
-    await writeFile(path, randomUUID(), { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
-      throw error;
-  }
-  return (await readFile(path, "utf8")).trim();
+async function load(sql: RawAccess) {
+  const [row] = await sql.execute<{ credential: string }>(
+    "SELECT credential FROM login WHERE id = 1",
+  );
+  return row && (JSON.parse(row.credential) as Credential);
 }
 
-export class ChatGPT {
-  private readonly path: string;
+async function store(sql: RawAccess, credential: Credential) {
+  await sql.execute(
+    "INSERT OR REPLACE INTO login (id, credential) VALUES (1, ?)",
+    JSON.stringify(credential),
+  );
+}
 
-  constructor(
-    operator: string,
-    private readonly dir = join(homedir(), ".config", "zagrajmy", "kobold"),
-  ) {
-    this.path = join(dir, personalOperator(operator, undefined) + ".json");
-  }
+function withoutRefreshToken(
+  credential: Credential | undefined,
+): PiProviderCredential | undefined {
+  if (credential?.type !== "oauth") return credential;
+  const { refresh: _refresh, ...shared } = credential;
+  return shared;
+}
 
-  private runtime() {
-    return ModelRuntime.create({
-      authPath: this.path,
-      modelsPath: null,
-      refreshOnCreate: false,
-    });
-  }
+async function renew(credential: Credential) {
+  const credentials = new InMemoryCredentialStore();
+  await credentials.modify(provider, async () => credential);
+  const runtime = await ModelRuntime.create({
+    credentials,
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  await runtime.getAuth(provider, { minOAuthValidityMs: minValidityMs });
+  return credentials.read(provider);
+}
 
-  async login(showUrl: (url: string) => void) {
-    if (
-      process.env.PI_OAUTH_CALLBACK_HOST &&
-      process.env.PI_OAUTH_CALLBACK_HOST !== "127.0.0.1"
-    ) {
-      throw new Error("ChatGPT requires a loopback callback");
-    }
-    const hostId = await installationId(this.dir);
-    const runtime = await this.runtime();
-    await runtime.login(
-      "openai",
-      "oauth",
-      {
-        signal: AbortSignal.timeout(600_000),
-        notify(event) {
-          if (event.type === "auth_url") showUrl(event.url);
-        },
-        // SAFETY: accept only the SDK's loopback callback, never a pasted code.
-        prompt: ({ signal }) =>
-          new Promise<string>((_, reject) => {
-            const cancel = () => reject(new Error("ChatGPT sign-in cancelled"));
-            if (!signal || signal.aborted) cancel();
-            else signal.addEventListener("abort", cancel, { once: true });
-          }),
+/** Owns one instance's ChatGPT login. The refresh token never leaves it. */
+export function chatgptActor(access: string) {
+  return actor({
+    db: db({
+      onMigrate: async (sql) => {
+        await sql.execute(
+          "CREATE TABLE IF NOT EXISTS login (id INTEGER PRIMARY KEY CHECK (id = 1), credential TEXT NOT NULL)",
+        );
       },
-      { agentName: "Zagrajmy Kobold", getDeviceId: () => hostId },
-    );
-  }
-
-  async logout() {
-    await (await this.runtime()).logout("openai");
-  }
-
-  async model(key: string[]): Promise<PiModelOptions> {
-    const source = this.source();
-    await source.read("openai");
-    return {
-      model: "openai/gpt-6-sol",
-      credentials(c) {
-        if (
-          key.length !== c.key.length ||
-          key.some((part, i) => part !== c.key[i])
-        ) {
-          throw new Error("ChatGPT login belongs to another conversation");
-        }
-        return source;
+    }),
+    createState: () => ({ hostId: randomUUID() }),
+    createVars: () => ({ last: Promise.resolve() as Promise<unknown> }),
+    onBeforeConnect: privateOnly(access),
+    actions: {
+      hostId: (c) => c.state.hostId,
+      list: async (c) => {
+        const saved = await load(c.db);
+        return saved ? [{ providerId: provider, type: saved.type }] : [];
       },
-    };
-  }
-
-  source(): PiCredentialSource {
-    const read = async (provider: string) => {
-      if (provider !== "openai") return;
-      const saved = readStoredCredential(provider, this.path);
-      if (saved?.type !== "oauth") throw new Error("Run npm run chatgpt:login");
-      return { type: saved.type, access: saved.access, expires: saved.expires };
-    };
-    return {
-      list: async () =>
-        readStoredCredential("openai", this.path)?.type === "oauth"
-          ? [{ providerId: "openai", type: "oauth" }]
-          : [],
-      read,
-      refresh: async (provider) => {
-        if (!(await read(provider))) return;
-        try {
-          const runtime = await this.runtime();
-          await runtime.getAuth(provider, { minOAuthValidityMs: 600_000 });
-        } catch {
-          throw new Error("ChatGPT refresh failed; run npm run chatgpt:login");
-        }
-        return read(provider);
+      read: async (c, id: string) =>
+        id === provider ? withoutRefreshToken(await load(c.db)) : undefined,
+      save: (c, credential: Credential) =>
+        inTurn(c.vars, () => store(c.db, credential)),
+      clear: (c) =>
+        inTurn(c.vars, async () => {
+          await c.db.execute("DELETE FROM login");
+        }),
+      refresh: async (c, id: string) => {
+        if (id !== provider) return;
+        return inTurn(c.vars, async () => {
+          const saved = await load(c.db);
+          if (!saved) return;
+          try {
+            const renewed = await renew(saved);
+            if (!renewed) throw new Error("No login after refresh");
+            await store(c.db, renewed);
+            return withoutRefreshToken(renewed);
+          } catch {
+            console.error("kobold.chatgpt_refresh_failed");
+            throw new UserError(
+              "ChatGPT refresh failed. Run npm run chatgpt:login.",
+            );
+          }
+        });
       },
-    };
-  }
+    },
+  });
+}
+
+/** Runs an agent on the login its instance's `chatgpt` actor holds. */
+export function chatgptModel(instance: {
+  id: string;
+  access: string;
+}): PiModelOptions {
+  return {
+    model: "openai/gpt-6-sol",
+    credentials: (c) =>
+      c
+        .client<Registry<{ chatgpt: ReturnType<typeof chatgptActor> }>>()
+        .chatgpt.getOrCreate([instance.id], { params: instance.access }),
+  };
+}
+
+// SAFETY: refresh tokens rotate, so two overlapping refreshes would spend the
+// same one and lose the login. Actor actions can interleave.
+function inTurn<T>(vars: { last: Promise<unknown> }, work: () => Promise<T>) {
+  const result = vars.last.then(work, work);
+  vars.last = result.catch(() => undefined);
+  return result;
 }

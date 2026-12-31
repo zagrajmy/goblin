@@ -1,86 +1,74 @@
-import { randomUUID } from "node:crypto";
 import { createRegistry } from "@earendil-works/pi-durable";
+import type { PiModelOptions } from "@rivet-dev/pi";
 import { Client, Events, GatewayIntentBits } from "discord.js";
-import { setup } from "rivetkit";
+import { setup, type Registry } from "rivetkit";
 import { createClient } from "rivetkit/client";
 import { zagrajmyTools, readConfig } from "../extensions/goblin-zagrajmy/src";
 import { discordTools, handleMention, type Team } from "./discord";
 import { koboldActor, askKobold } from "./kobold";
-import { ChatGPT, personalOperator } from "./chatgpt";
+import { chatgptActor, chatgptModel } from "./chatgpt";
+import { readInstance, required, rivetConnection } from "./config";
 
 const koboldId = "1586547614994927872";
 
-function required(name: string) {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Missing ${name}`);
-  return value;
-}
+export type Kobolds = Registry<{
+  kobold: ReturnType<typeof koboldActor>;
+  chatgpt: ReturnType<typeof chatgptActor>;
+}>;
 
 async function start() {
+  const { env } = process;
+  const instance = readInstance(env);
+  const connection = rivetConnection(env, process.argv);
+  const local = process.argv.includes("--local");
   const team: Team = {
-    guild: required("DISCORD_GUILD_ID"),
-    channel: required("DISCORD_CHANNEL_ID"),
+    guild: required(env, "DISCORD_GUILD_ID"),
+    channel: required(env, "DISCORD_CHANNEL_ID"),
     operators: new Set(
-      required("DISCORD_OPERATOR_IDS")
+      required(env, "DISCORD_OPERATOR_IDS")
         .split(",")
         .map((id) => id.trim()),
     ),
   };
-  const botToken = required("DISCORD_TOKEN");
-  const owner = process.argv.includes("--personal")
-    ? personalOperator(
-        process.env.DISCORD_OPERATOR_IDS,
-        process.env.OPENAI_API_KEY,
-      )
-    : undefined;
-  const key = owner
-    ? ["personal", owner, team.guild, team.channel]
-    : [team.guild, team.channel];
-  const model = owner
-    ? await new ChatGPT(owner).model(key)
-    : {
-        model: "openai/gpt-5-mini",
-        apiKeys: { openai: required("OPENAI_API_KEY") },
-      };
-  const cloud = owner
-    ? undefined
-    : {
-        endpoint: "https://api.rivet.dev/",
-        namespace: required("RIVET_NAMESPACE"),
-        token: required("RIVET_TOKEN"),
-      };
+  const botToken = required(env, "DISCORD_TOKEN");
+  const apiKey = env.OPENAI_API_KEY?.trim();
+  const model: PiModelOptions = apiKey
+    ? { model: "openai/gpt-5-mini", apiKeys: { openai: apiKey } }
+    : chatgptModel(instance);
   const discord = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
   });
   const tools = createRegistry();
-  tools.install((await zagrajmyTools(readConfig(process.env))).extension);
+  tools.install((await zagrajmyTools(readConfig(env))).extension);
   tools.install(discordTools(discord, team));
 
-  // SAFETY: only this gateway process may invoke the built-in Pi actions.
-  const access = randomUUID();
   const registry = setup({
-    ...(cloud ?? {
-      startEngine: true,
-      engineHost: "127.0.0.1",
-      enginePort: 16428,
-      namespace: "default",
-      token: "default",
-    }),
-    use: { kobold: koboldActor(tools, access, model) },
+    ...(local
+      ? {
+          startEngine: true,
+          engineHost: "127.0.0.1",
+          enginePort: 16428,
+          namespace: connection.namespace,
+          token: connection.token,
+        }
+      : connection),
+    use: {
+      kobold: koboldActor(tools, instance, model),
+      chatgpt: chatgptActor(instance.access),
+    },
   });
   await registry.startAndWait();
-  const client = createClient<typeof registry>(
-    cloud ?? {
-      endpoint: "http://127.0.0.1:16428",
-      namespace: "default",
-      token: "default",
-    },
+  const client = createClient<Kobolds>(connection);
+  const params = instance.access;
+  const actor = client.kobold.getOrCreate(
+    [instance.id, team.guild, team.channel],
+    { params },
   );
-  const actor = client.kobold.getOrCreate(key, {
-    params: access,
-  });
-
-  const ask = askKobold(actor);
+  const login = client.chatgpt.getOrCreate([instance.id], { params });
+  const ask = askKobold(
+    actor,
+    async () => !!apiKey || (await login.list()).length > 0,
+  );
 
   discord.on(Events.MessageCreate, async (message) => {
     try {
@@ -96,17 +84,18 @@ async function start() {
       console.error("Expected Kobold's Discord bot token");
       process.exit(1);
     }
-    console.info("kobold.ready");
+    console.info("kobold.ready", {
+      instance: instance.id,
+      rivet: local ? "local" : "cloud",
+      billing: apiKey ? "api_key" : "chatgpt",
+    });
   });
   await discord.login(botToken);
 }
 
 start().catch((error) => {
   console.error(
-    error instanceof Error &&
-      /^(Missing [A-Z_]+$|Run npm run chatgpt:login$|Set DISCORD_OPERATOR_IDS |Unset OPENAI_API_KEY )/.test(
-        error.message,
-      )
+    error instanceof Error && /^(Missing [A-Z_]+$|KOBOLD_)/.test(error.message)
       ? error.message
       : "Kobold startup failed. Check the server environment and service connectivity.",
   );

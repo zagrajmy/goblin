@@ -1,88 +1,134 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { ChatGPT, personalOperator } from "../server/chatgpt";
+import { setup } from "rivetkit";
+import { createClient } from "rivetkit/client";
+import { createRegistry } from "@earendil-works/pi-durable";
+import { chatgptActor, chatgptModel, signIn } from "../server/chatgpt";
+import { koboldActor } from "../server/kobold";
 
-test("personal mode rejects shared Discord access and ambiguous billing", () => {
-  assert.equal(personalOperator("123", undefined), "123");
-  for (const ids of ["", "123,456", "../123"])
-    assert.throws(() => personalOperator(ids, undefined));
-  assert.throws(() => personalOperator("123", "paid"), /OPENAI_API_KEY/);
-});
+const tokenUrl = "https://auth.openai.com/api/accounts/oauth/token";
+const minutes = 60_000;
 
-test("loopback sign-in, restart, rotating refresh and logout stay local to one operator", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "kobold-oauth-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const localFetch = globalThis.fetch;
+test("a laptop sign-in is kept and refreshed by one private actor", async (t) => {
+  const realFetch = globalThis.fetch;
   const grants: string[] = [];
-  const scope =
-    "openid offline_access resource.invoke chatgpt.tokens.use.direct";
+  const modelCalls: (string | null)[] = [];
+  let refused = false;
   t.mock.method(
     globalThis,
     "fetch",
-    async (input: string, init: RequestInit) => {
-      assert.equal(
-        String(input),
-        "https://auth.openai.com/api/accounts/oauth/token",
-      );
-      const body = new URLSearchParams(String(init.body));
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith("https://api.openai.com/")) {
+        const headers = new Headers(
+          init?.headers ?? (input instanceof Request ? input.headers : {}),
+        );
+        modelCalls.push(headers.get("authorization"));
+        return Response.json({ error: { message: "stop" } }, { status: 400 });
+      }
+      if (url !== tokenUrl) return realFetch(input, init);
+      const body = new URLSearchParams(String(init?.body));
+      if (refused) return new Response("invalid_grant", { status: 400 });
       const grant = body.get("grant_type")!;
-      grants.push(grant);
-      if (grant === "authorization_code") {
+      if (grant === "refresh_token") {
+        assert.equal(body.get("refresh_token"), `refresh-${grants.length}`);
+      } else {
         assert.equal(body.get("code"), "fixture-code");
         assert.ok(body.get("code_verifier"));
-      } else assert.equal(body.get("refresh_token"), "refresh-1");
+      }
+      grants.push(grant);
       return Response.json({
         id_token: "fixture",
         access_token: `access-${grants.length}`,
         refresh_token: `refresh-${grants.length}`,
         expires_in: grants.length === 1 ? 200 : 3600,
-        scope,
+        scope:
+          "openid offline_access resource.invoke chatgpt.tokens.use.direct",
       });
     },
   );
-  const hosts = new Set<string>();
-  const login = async (auth: ChatGPT) => {
-    const url = Promise.withResolvers<string>();
-    const pending = auth.login(url.resolve);
-    const query = new URL(
-      await Promise.race([url.promise, pending.then(() => "")]),
-    ).searchParams;
+
+  const access = randomUUID();
+  const instance = { id: randomUUID(), name: "Kobold Admin", access };
+  const registry = setup({
+    use: {
+      chatgpt: chatgptActor(access),
+      kobold: koboldActor(createRegistry(), instance, chatgptModel(instance)),
+    },
+    engineHost: "127.0.0.1",
+    enginePort: 16430,
+    startEngine: true,
+    noWelcome: true,
+  });
+  t.after(() => registry.shutdown());
+  await registry.startAndWait();
+  const client = createClient<typeof registry>({
+    endpoint: "http://127.0.0.1:16430",
+    namespace: "default",
+    token: "default",
+  });
+  t.after(() => client.dispose());
+  const key = [instance.id];
+  const login = client.chatgpt.getOrCreate(key, { params: access });
+
+  assert.deepEqual(await login.list(), []);
+  assert.equal(await login.read("openai"), undefined);
+
+  const hostId = await login.hostId();
+  assert.equal(await login.hostId(), hostId);
+  const credential = await signIn(hostId, "Kobold Admin", async (link) => {
+    const query = new URL(link).searchParams;
+    assert.equal(query.get("agent_name_hint"), "Kobold Admin");
+    assert.equal(query.get("ext_agent_host_id"), `urn:uuid:${hostId}`);
     assert.equal(query.get("code_challenge_method"), "S256");
-    hosts.add(query.get("ext_agent_host_id")!);
     const redirect = new URL(query.get("redirect_uri")!);
-    assert.equal(redirect.origin, "http://127.0.0.1:1455");
     redirect.search = new URLSearchParams({
       client_id: "fixture-client",
       code: "fixture-code",
       state: query.get("state")!,
     }).toString();
-    assert.equal((await localFetch(redirect)).status, 200);
-    await pending;
-  };
-  await login(new ChatGPT("123", dir));
-  const restart = new ChatGPT("123", dir);
-  assert.equal((await stat(join(dir, "123.json"))).mode & 0o077, 0);
-  const source = restart.source();
-  assert.equal(await source.read("anthropic"), undefined);
-  await assert.rejects(
-    new ChatGPT("456", dir).source().read("openai"),
-    /login/,
-  );
-  const token = await source.refresh("openai");
-  assert.ok(token && token.type === "oauth");
-  assert.equal(token.access, "access-2");
-  assert.ok(!("refresh" in token));
-  assert.deepEqual(
-    await new ChatGPT("123", dir).source().read("openai"),
-    token,
-  );
+    assert.equal((await realFetch(redirect)).status, 200);
+  });
+  assert.ok(credential.type === "oauth");
+  await login.save(credential);
+
+  assert.deepEqual(await login.list(), [
+    { providerId: "openai", type: "oauth" },
+  ]);
+  const saved = await login.read("openai");
+  assert.ok(saved?.type === "oauth");
+  assert.equal(saved.access, "access-1");
+  assert.ok(!("refresh" in saved));
+  assert.equal(await login.read("anthropic"), undefined);
+
+  const refreshed = await Promise.all([
+    login.refresh("openai"),
+    login.refresh("openai"),
+    login.refresh("openai"),
+  ]);
+  for (const token of refreshed) {
+    assert.ok(token?.type === "oauth");
+    assert.equal(token.access, "access-2");
+    assert.ok(token.expires > Date.now() + 5 * minutes);
+    assert.ok(!("refresh" in token));
+  }
   assert.deepEqual(grants, ["authorization_code", "refresh_token"]);
-  await restart.logout();
-  await assert.rejects(source.read("openai"), /login/);
-  await login(restart);
-  assert.equal(hosts.size, 1);
-  assert.match([...hosts][0]!, /^urn:uuid:/);
+
+  const kobold = client.kobold.getOrCreate([instance.id], { params: access });
+  const answer = await kobold.prompt("Hi", { requestId: "1" });
+  assert.notEqual(answer.status, "done");
+  assert.deepEqual([...new Set(modelCalls)], ["Bearer access-2"]);
+
+  const outsider = client.chatgpt.getOrCreate(key);
+  await assert.rejects(outsider.read("openai"));
+  await assert.rejects(outsider.save(credential));
+
+  await login.save({ ...credential, expires: 0 });
+  refused = true;
+  await assert.rejects(login.refresh("openai"), /chatgpt:login/);
+
+  await login.clear();
+  assert.deepEqual(await login.list(), []);
+  assert.equal(await login.refresh("openai"), undefined);
 });
