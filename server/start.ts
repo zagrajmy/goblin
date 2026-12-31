@@ -3,7 +3,7 @@ import { createRegistry } from "@earendil-works/pi-durable";
 import { Client, Events, GatewayIntentBits } from "discord.js";
 import { setup } from "rivetkit";
 import { createClient } from "rivetkit/client";
-import { organizerTools, readConfig } from "../extensions/goblin-zagrajmy/src";
+import { zagrajmyTools, readConfig } from "../extensions/goblin-zagrajmy/src";
 import { discordTools, handleMention, type Team } from "./discord";
 import { koboldActor, askKobold } from "./kobold";
 import { ChatGPT, personalOperator } from "./chatgpt";
@@ -53,7 +53,7 @@ async function start() {
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
   });
   const tools = createRegistry();
-  tools.install((await organizerTools(readConfig(process.env))).extension);
+  tools.install((await zagrajmyTools(readConfig(process.env))).extension);
   tools.install(discordTools(discord, team));
 
   // SAFETY: only this gateway process may invoke the built-in Pi actions.

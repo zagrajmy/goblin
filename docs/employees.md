@@ -35,7 +35,7 @@ mirrors, no codemode layer: one surface, growth happens server-side. What
 Pi Durable on Rivet changes about that:
 
 - Extensions are `defineExtension` registries of `defineTool`s, not Pi CLI
-  extension files. The organizer bridge uses Pi Durable's registry.
+  extension files. The Zagrajmy bridge uses Pi Durable's registry.
 - Every tool declares whether it is safe to replay after a crash. A
   Zagrajmy MCP tool is replay-unsafe unless the server marks it read-only or
   idempotent, so a crash mid-write reports "interrupted" instead of writing
@@ -47,9 +47,9 @@ Pi Durable on Rivet changes about that:
   SQLite is backed up before any upgrade.
 
 **Access.** The Discord gateway restricts who can invoke Kobold. Zagrajmy
-checks the organizer token on every call. The bridge exposes only selected
-reads. No separate authorization actor. The actor owns its pause switch.
-Keep credentials out of prompts and guest VMs.
+checks the organizer token on every call. The bridge exposes every
+tool that token can reach, writes included. No separate authorization actor.
+The actor owns its pause switch. Keep credentials out of prompts and guest VMs.
 
 Connect third-party services through Executor when Goblin needs them.
 Verify connection isolation before granting access. Never share Goblin's
@@ -101,7 +101,7 @@ a shared personal subscription. Limit spend before deployment.
 
 This repository, `zagrajmy/goblin`, holds the agents' own code and policy:
 
-- `extensions/goblin-zagrajmy/` — organizer MCP bridge.
+- `extensions/goblin-zagrajmy/` — Zagrajmy MCP bridge.
 - `server/` — Discord gateway, Kobold actor and hosted agentOS check.
 
 [zagrajmy/ludamus](https://github.com/zagrajmy/ludamus) keeps everything

@@ -7,13 +7,13 @@ export function readConfig(env: NodeJS.ProcessEnv): GoblinConfig {
   const url = new URL(env.ZAGRAJMY_MCP_URL ?? "");
   if (
     url.protocol !== "https:" ||
-    url.pathname !== "/mcp/organizer/" ||
+    !["/mcp/", "/mcp/organizer/"].includes(url.pathname) ||
     url.username ||
     url.password ||
     url.search ||
     url.hash
   ) {
-    throw new Error("Expected an HTTPS /mcp/organizer/ URL");
+    throw new Error("Expected an HTTPS /mcp/ or /mcp/organizer/ URL");
   }
   return {
     mcpUrl: url.href,

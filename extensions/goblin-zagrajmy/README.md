@@ -1,7 +1,8 @@
 # Zagrajmy for Pi Durable
 
-The organizer bridge discovers tools at startup and exposes only the event
-reads listed in `src/bridge.ts`. New MCP tools stay unavailable until reviewed.
-Credentials are read per call. Interrupted calls are not replayed.
+The bridge discovers tools at startup and exposes all of them, writes included.
+The token and endpoint decide what is reachable. Restart to pick up new tools.
+Rejections reach the model with the server's reason. Credentials are read per
+call. Interrupted calls are not replayed.
 
 Run `npm test` from the repository root.

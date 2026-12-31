@@ -7,11 +7,11 @@ import test from "node:test";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { createClient } from "rivetkit/client";
 import { setup } from "rivetkit";
-import { organizerTools } from "../extensions/goblin-zagrajmy/src";
+import { zagrajmyTools } from "../extensions/goblin-zagrajmy/src";
 import { koboldActor, askKobold } from "../server/kobold";
 import { handleMention } from "../server/discord";
 
-test("a private Rivet actor answers a Discord mention through MCP only once", async (t) => {
+test("a private Rivet actor writes through MCP once per Discord mention", async (t) => {
   const calls: string[] = [];
   const server = createServer(async (req, res) => {
     const body = (await json(req)) as {
@@ -32,12 +32,12 @@ test("a private Rivet actor answers a Discord mention through MCP only once", as
             ? {
                 tools: [
                   {
-                    name: "list_events",
+                    name: "create_space",
                     inputSchema: { type: "object", properties: {} },
                   },
                 ],
               }
-            : { content: [{ type: "text", text: "Pyrkon" }] };
+            : { content: [{ type: "text", text: "Aula" }] };
       if (body.method === "tools/call") calls.push(body.params.name);
       res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }));
       return;
@@ -49,9 +49,9 @@ test("a private Rivet actor answers a Discord mention through MCP only once", as
           tool_calls: [
             {
               index: 0,
-              id: "lookup",
+              id: "write",
               type: "function",
-              function: { name: "zagrajmy_list_events", arguments: "{}" },
+              function: { name: "zagrajmy_create_space", arguments: "{}" },
             },
           ],
         };
@@ -84,7 +84,7 @@ test("a private Rivet actor answers a Discord mention through MCP only once", as
   const tools = createRegistry();
   tools.install(
     (
-      await organizerTools({
+      await zagrajmyTools({
         mcpUrl: baseUrl + "/mcp/organizer/",
         readToken: () => "fixture",
       })
@@ -143,18 +143,18 @@ test("a private Rivet actor answers a Discord mention through MCP only once", as
   const { id } = await actor.harness.root();
   const agent = await actor.conversation.agent(id);
   assert.match(agent.instructions ?? "", /Kobold/);
-  assert.deepEqual(agent.tools, ["zagrajmy_list_events"]);
+  assert.deepEqual(agent.tools, ["zagrajmy_create_space"]);
   const team = { guild: "123", channel: "456", operators: new Set(["789"]) };
   const message = {
     id: "4242",
     guildId: "123",
     channelId: "456",
     author: { id: "789", bot: false },
-    content: "<@5> Events?",
+    content: "<@5> Add a room called Aula",
   };
   for (let delivery = 0; delivery < 2; delivery++) {
     const reply = await handleMention(team, "5", message, ask);
-    assert.equal(reply?.content, "Pyrkon");
+    assert.equal(reply?.content, "Aula");
   }
-  assert.deepEqual(calls, ["list_events"]);
+  assert.deepEqual(calls, ["create_space"]);
 });

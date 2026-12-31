@@ -2,30 +2,17 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { GoblinConfig } from "./config";
 import { McpClient } from "./mcp-client";
 
-const reads = new Set([
-  "list_events",
-  "get_event",
-  "list_sessions",
-  "list_spaces",
-  "list_tracks",
-]);
-
-export async function organizerTools(config: GoblinConfig) {
+export async function zagrajmyTools(config: GoblinConfig) {
   const client = new McpClient(config);
   await client.initialize();
-  const available = (await client.listTools()).filter((tool) =>
-    reads.has(tool.name),
-  );
-  if (!available.some((tool) => tool.name === "list_events")) {
-    throw new Error("Organizer MCP is missing list_events");
-  }
+  const available = await client.listTools();
+  if (!available.length) throw new Error("Zagrajmy MCP offers no tools");
 
   async function call(name: string, args: Record<string, unknown>) {
     if (!available.some((tool) => tool.name === name))
       throw new Error("Tool not available");
     console.info("kobold.mcp", { name });
     const result = await client.callTool(name, args);
-    if (result.isError) throw new Error(`Organizer MCP rejected ${name}`);
     const output = result.content.map((block) => ({
       type: "text" as const,
       text:
@@ -33,11 +20,16 @@ export async function organizerTools(config: GoblinConfig) {
           ? block.text
           : JSON.stringify(block),
     }));
+    if (result.isError) {
+      console.warn("kobold.mcp_rejected", { name });
+      const reason = output.map((block) => block.text).join("\n");
+      throw new Error(`Zagrajmy MCP rejected ${name}: ${reason}`);
+    }
     return { output };
   }
 
   const extension = defineExtension({
-    name: "zagrajmy-organizer",
+    name: "zagrajmy",
     tools: available.map((tool) =>
       defineTool({
         name: `zagrajmy_${tool.name}`,

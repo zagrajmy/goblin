@@ -36,7 +36,8 @@ export async function handleMention(
     response = await ask(text, message.id);
   } catch {
     console.error("kobold.answer_failed", { messageId: message.id });
-    response = "I couldn't process that request. Please try again later.";
+    response =
+      "I lost track of that request. Some changes may already be saved, so ask me to check before repeating it.";
   }
   return {
     content: response.length > 2000 ? response.slice(0, 1999) + "…" : response,

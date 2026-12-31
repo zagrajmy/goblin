@@ -86,7 +86,7 @@ export class McpClient {
     const response = await fetch(this.#config.mcpUrl, {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(60_000),
       headers,
       body: JSON.stringify(payload),
     });
