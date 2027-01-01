@@ -27,8 +27,20 @@ Install **Kobold** (1586547614994927872) in the server with the bot scope. Grant
 View Channel, Read Message History and Send Messages only in its channels. No
 privileged intent is needed.
 
-Copy `kobold.example.json` to `kobold.json`, which Git ignores, or point
-`KOBOLD_CONFIG` at another file:
+Who may talk to Kobold lives in `kobold.json`. Git ignores it and tracks
+`kobold.json.age`, encrypted to the SSH keys in `kobold.recipients`:
+
+```sh
+mise run config:decrypt # overwrites kobold.json
+mise run config:encrypt # after editing it, then commit kobold.json.age
+```
+
+Decrypting uses `~/.ssh/id_ed25519`, or the key `KOBOLD_SSH_KEY` points to. To
+add someone, add their public key and encrypt again. Removing a key doesn't hide
+versions already in Git history, so never put tokens in this file. A server gets
+the decrypted file through `KOBOLD_CONFIG`.
+
+`kobold.example.json` shows the format:
 
 - `guild`: the Discord server.
 - `team`: user IDs that Kobold obeys in every channel.
