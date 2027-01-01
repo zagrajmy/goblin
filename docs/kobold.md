@@ -100,12 +100,12 @@ processes using the same bot.
 
 ## Talk to Kobold
 
-Ask `@Kobold Jakie mamy wydarzenia?`. The actor keeps one conversation per
+Ask `@kobold Jakie mamy wydarzenia?`. The actor keeps one conversation per
 instance and channel. Do not reuse the pair for another sphere. The Discord tool
 can read authorized mentions among the last 25 channel messages.
 
-`@Kobold pause` stops new questions, not a running turn. `@Kobold status` checks
-the switch. `@Kobold resume` reopens it. These don't call the model.
+`@kobold pause` stops new questions, not a running turn. `@kobold status` checks
+the switch. `@kobold resume` reopens it. These don't call the model.
 
 Pi deduplicates submissions by Discord message ID. Discord nonces suppress
 recent duplicate replies. A gateway crash can still lose an outbound reply.
