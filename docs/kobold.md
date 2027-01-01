@@ -24,7 +24,7 @@ second one hangs.
 ## Configure channels
 
 Install **Kobold** (1586547614994927872) in the server with the bot scope. Grant
-View Channel, Read Message History and Send Messages only in its channels. No
+View Channel, Read Message History, Send Messages and Attach Files only in its channels. No
 privileged intent is needed.
 
 Who may talk to Kobold lives in `kobold.json`. Git ignores it and tracks
@@ -68,10 +68,18 @@ Inject these into the server process, never into a VM or browser:
   `ZAGRAJMY_MCP_TOKEN_ADMIN`. Dashes in the ID become underscores. Tokens expire
   after 30 days. Restart Kobold after replacing one.
 
-Kobold gets every tool its channel's token can reach, including writes and
-deletes, with no approval step. An organizer token writes to one event and can
-create events in its sphere. A maintainer token has superuser reach over every
-sphere, so Kobold refuses to start if a `/mcp/` channel lists `roles` or `users`.
+An organizer token writes to one event, can create events and can change its
+sphere's settings. Kobold posts each of those changes with its exact arguments
+and waits up to ten minutes for someone it obeys there to press Approve, as one
+manager can save a change in the panel. Long changes come as an attached file.
+Only `get_` and `list_` tools skip this. Arguments can hold bare IDs, so check
+what an ID points to before approving. A restart drops waiting changes.
+Organizer tokens can't delete events. That takes the managers' vote in the event
+settings.
+
+A maintainer token has superuser reach over every sphere and its changes run
+without approval. Kobold refuses to start if a `/mcp/` channel lists `roles` or
+`users`.
 
 If Zagrajmy is unreachable at startup, that channel still answers `status`,
 `pause` and `resume`, but takes no questions until a restart.

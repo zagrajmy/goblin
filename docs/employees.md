@@ -50,7 +50,8 @@ Pi Durable on Rivet changes about that:
 and Zagrajmy token. The team is obeyed everywhere. A channel can also obey
 Discord roles, such as a convention's organizers, but only with an organizer
 token. Zagrajmy checks the token on every call. The bridge exposes every tool
-that token can reach, writes included. No separate authorization actor. Each
+that token can reach. With an organizer token, a person approves each write in
+Discord first. No separate authorization actor. Each
 actor owns its pause switch. Keep credentials out of prompts and guest VMs.
 
 Connect third-party services through Executor when Goblin needs them.

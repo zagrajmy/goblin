@@ -13,6 +13,7 @@ import { handleMention } from "../server/discord";
 
 test("a private Rivet actor writes through MCP once per Discord mention", async (t) => {
   const calls: string[] = [];
+  const approved: string[] = [];
   let modelCalls = 0;
   let hold: Promise<void> | undefined;
   const server = createServer(async (req, res) => {
@@ -88,10 +89,16 @@ test("a private Rivet actor writes through MCP once per Discord mention", async 
   const tools = createRegistry();
   tools.install(
     (
-      await zagrajmyTools({
-        mcpUrl: baseUrl + "/mcp/organizer/",
-        readToken: () => "fixture",
-      })
+      await zagrajmyTools(
+        {
+          mcpUrl: baseUrl + "/mcp/organizer/",
+          tier: "organizer",
+          readToken: () => "fixture",
+        },
+        async (tool) => {
+          approved.push(tool);
+        },
+      )
     ).extension,
   );
   const key = randomUUID();
@@ -181,6 +188,7 @@ test("a private Rivet actor writes through MCP once per Discord mention", async 
     assert.equal(modelCalls, 2, "redelivery must not start a model turn");
   }
   assert.deepEqual(calls, ["create_space"]);
+  assert.deepEqual(approved, ["create_space"]);
 
   const release = Promise.withResolvers<void>();
   hold = release.promise;

@@ -134,10 +134,17 @@ test("Pi Durable gets every discovered tool, writes included, and sees why a cal
   await once(server, "listening");
   const address = server.address();
   assert.ok(address && typeof address !== "string");
-  const tools = await zagrajmyTools({
+  const config = {
     mcpUrl: `http://127.0.0.1:${address.port}/mcp/organizer/`,
     readToken: () => "fixture",
-  });
+  };
+  const asked: string[] = [];
+  let approve = true;
+  const confirm = async (tool: string) => {
+    asked.push(tool);
+    if (!approve) throw new Error("Someone rejected it");
+  };
+  const tools = await zagrajmyTools({ ...config, tier: "organizer" }, confirm);
   const registry = createRegistry();
   registry.install(tools.extension);
   const harness = await Harness.open(
@@ -163,4 +170,12 @@ test("Pi Durable gets every discovered tool, writes included, and sees why a cal
   );
   await assert.rejects(tools.call("missing", {}), /not available/);
   assert.deepEqual(calls, ["create_space", "delete_map"]);
+  assert.deepEqual(asked, ["create_space", "delete_map"], "reads don't ask");
+  approve = false;
+  await assert.rejects(tools.call("create_space", {}), /rejected/);
+  assert.equal(calls.length, 2, "a rejected change never reaches Zagrajmy");
+  const own = await zagrajmyTools({ ...config, tier: "maintainer" }, confirm);
+  await own.call("create_space", {});
+  assert.equal(calls.length, 3);
+  assert.equal(asked.length, 3, "maintainers aren't asked");
 });

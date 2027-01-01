@@ -12,7 +12,10 @@ type Incoming = Pick<Message, "guildId" | "channelId" | "id" | "content"> & {
   member?: { roles: { cache: { has(id: string): boolean } } } | null;
 };
 
-function allowed({ users, roles }: Team, { author, member }: Incoming) {
+export function allowed(
+  { users, roles }: Team,
+  { author, member }: Pick<Incoming, "author" | "member">,
+) {
   if (author.bot) return false;
   if (users.has(author.id)) return true;
   return [...roles].some((id) => member?.roles.cache.has(id));

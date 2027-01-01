@@ -4,6 +4,7 @@ import { Client, Events, GatewayIntentBits } from "discord.js";
 import { setup, type Registry } from "rivetkit";
 import { createClient } from "rivetkit/client";
 import { zagrajmyTools } from "../extensions/goblin-zagrajmy/src";
+import { approvals, teamPost } from "./approvals";
 import { discordTools, handleMention } from "./discord";
 import { koboldActor, askKobold } from "./kobold";
 import { chatgptActor, chatgptModel, loginKey } from "./chatgpt";
@@ -46,12 +47,21 @@ async function start() {
   // never registered where another channel's conversation runs.
   const kobolds: Record<`kobold-${string}`, KoboldActor> = {};
   const offline = new Set<string>();
+  const pending = new Map(
+    channels.map((channel) => [
+      channel.channel,
+      approvals(channel, teamPost(discord, channel)),
+    ]),
+  );
   await Promise.all(
     channels.map(async (channel) => {
       const tools = createRegistry();
       tools.install(discordTools(discord, channel));
       try {
-        tools.install((await zagrajmyTools(channel.zagrajmy)).extension);
+        const { confirm } = pending.get(channel.channel)!;
+        tools.install(
+          (await zagrajmyTools(channel.zagrajmy, confirm)).extension,
+        );
       } catch {
         console.error("kobold.zagrajmy_unavailable", { instance: channel.id });
         offline.add(channel.id);
@@ -109,6 +119,14 @@ async function start() {
       if (reply) await message.reply(reply);
     } catch {
       console.error("kobold.request_failed", { messageId: message.id });
+    }
+  });
+  discord.on(Events.InteractionCreate, async (interaction) => {
+    try {
+      if (!interaction.isButton() || !interaction.inCachedGuild()) return;
+      await pending.get(interaction.channelId)?.click(interaction);
+    } catch {
+      console.error("kobold.click_failed", { interactionId: interaction.id });
     }
   });
   discord.once(Events.ClientReady, (client) => {
