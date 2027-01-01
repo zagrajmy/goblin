@@ -3,7 +3,7 @@ import { configure, type createRegistry } from "@earendil-works/pi-durable";
 import { pi, type PiModelOptions } from "@rivet-dev/pi";
 import { privateOnly } from "./config";
 
-const noModel = "ChatGPT isn't connected. Run npm run chatgpt:login.";
+const noModel = "ChatGPT isn't connected. Run aube run chatgpt:login.";
 
 export function koboldActor(
   registry: ReturnType<typeof createRegistry>,

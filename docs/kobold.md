@@ -7,12 +7,13 @@ audience.
 
 ## Local checks
 
-With Node 22.19+:
+With [mise](https://mise.jdx.dev):
 
 ```sh
-npm ci --ignore-scripts
-npm run typecheck
-npm test
+mise install
+aube install
+aube run typecheck
+aube test
 ```
 
 Tests start a local Rivet Engine on loopback port 16429. The Discord events,
@@ -62,7 +63,7 @@ curl -X PUT "https://api.rivet.dev/pools/default?namespace=$RIVET_NAMESPACE" \
   -H "Content-Type: application/json" -d '{}'
 ```
 
-`PUT` replaces an existing pool's settings. Then run `npm start` and wait for
+`PUT` replaces an existing pool's settings. Then run `aube start` and wait for
 `kobold.ready`.
 
 ## Continue with ChatGPT
@@ -71,7 +72,7 @@ With Kobold running, sign in from a computer with a browser. Use the same
 `KOBOLD_INSTANCE`, `KOBOLD_ACCESS_KEY`, `RIVET_NAMESPACE` and `RIVET_TOKEN`:
 
 ```sh
-npm run chatgpt:login
+aube run chatgpt:login
 ```
 
 Open the printed URL and approve ChatGPT plan usage. The browser returns to
@@ -85,7 +86,7 @@ access to the Rivet namespace can read it. Every operator's questions count
 against the plan that signed in. OpenAI asks remotely hosted apps to
 [request access](https://openai.com/form/sign-in-with-chatgpt-interest/).
 
-`npm run chatgpt:logout` removes the login. Revoke the grant in ChatGPT settings
+`aube run chatgpt:logout` removes the login. Revoke the grant in ChatGPT settings
 to disconnect completely.
 
 Set `OPENAI_API_KEY` to use a metered key instead. It always wins over the
@@ -93,8 +94,8 @@ ChatGPT login. `kobold.ready` logs which one is in use.
 
 ## Run locally
 
-`npm run start:local` uses a Rivet Engine on loopback port 16428 instead of
-Rivet Cloud. Sign in with `npm run chatgpt:login -- --local`. Stop other Kobold
+`aube run start:local` uses a Rivet Engine on loopback port 16428 instead of
+Rivet Cloud. Sign in with `aube run chatgpt:login --local`. Stop other Kobold
 processes using the same bot.
 
 ## Talk to Kobold
@@ -112,5 +113,5 @@ There is no durable Discord outbox or Executor access yet.
 
 ## Separate agentOS check
 
-`npm run check:agentos` uses the Rivet credentials to create or wake `my-vm` and
+`aube run check:agentos` uses the Rivet credentials to create or wake `my-vm` and
 run `echo hello`. It doesn't delete the VM or start Kobold.

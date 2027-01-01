@@ -5,4 +5,4 @@ The token and endpoint decide what is reachable. Restart to pick up new tools.
 Rejections reach the model with the server's reason. Credentials are read per
 call. Interrupted calls are not replayed.
 
-Run `npm test` from the repository root.
+Run `aube test` from the repository root.

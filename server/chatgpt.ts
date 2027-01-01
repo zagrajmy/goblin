@@ -117,7 +117,7 @@ export function chatgptActor(access: string) {
           } catch {
             console.error("kobold.chatgpt_refresh_failed");
             throw new UserError(
-              "ChatGPT refresh failed. Run npm run chatgpt:login.",
+              "ChatGPT refresh failed. Run aube run chatgpt:login.",
             );
           }
         });
