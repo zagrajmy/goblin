@@ -1,22 +1,28 @@
-// Environment contract for the extension. The token is resolved on every
-// call, never cached at module scope: the secrets-broker Actor injects
-// short-lived credentials into the isolate's environment, so caching would
-// keep a revoked token alive.
-
 export type GoblinConfig = {
   mcpUrl: string;
+  tier: "maintainer" | "organizer";
   readToken: () => string;
 };
 
-const requireEnv = (env: Record<string, string | undefined>, name: string): string => {
-  const value = env[name];
-  if (!value) {
-    throw new Error(`goblin-zagrajmy: required environment variable ${name} is not set`);
-  }
-  return value;
-};
+const tiers = new Map<string, GoblinConfig["tier"]>([
+  ["/mcp/", "maintainer"],
+  ["/mcp/organizer/", "organizer"],
+]);
 
-export const readConfig = (env: Record<string, string | undefined>): GoblinConfig => ({
-  mcpUrl: requireEnv(env, "ZAGRAJMY_MCP_URL"),
-  readToken: () => requireEnv(env, "ZAGRAJMY_MCP_TOKEN"),
-});
+export function readConfig(mcpUrl: string, token: string): GoblinConfig {
+  const url = new URL(mcpUrl);
+  const tier = tiers.get(url.pathname);
+  if (
+    url.protocol !== "https:" ||
+    !tier ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      "KOBOLD_CONFIG: mcp must be an HTTPS /mcp/ or /mcp/organizer/ URL",
+    );
+  }
+  return { mcpUrl: url.href, tier, readToken: () => token };
+}

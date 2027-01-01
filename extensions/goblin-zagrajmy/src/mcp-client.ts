@@ -1,10 +1,9 @@
-// Thin JSON-RPC client for the MCP streamable HTTP transport. Speaks only
-// what the bridge needs — initialize, tools/list, tools/call — directly over
-// fetch, so the isolate bundle carries no SDK. Server-side, the endpoint is
-// Django's /mcp/ (docs/agents/mcp.md).
-
 import type { GoblinConfig } from "./config";
-import type { JsonRpcResponse, McpToolCallResult, McpToolDescriptor } from "./types";
+import type {
+  JsonRpcResponse,
+  McpToolCallResult,
+  McpToolDescriptor,
+} from "./types";
 
 const PROTOCOL_VERSION = "2025-06-18";
 
@@ -36,12 +35,21 @@ export class McpClient {
   }
 
   async listTools(): Promise<McpToolDescriptor[]> {
-    const result = await this.#call<{ tools: McpToolDescriptor[] }>("tools/list", {});
+    const result = await this.#call<{ tools: McpToolDescriptor[] }>(
+      "tools/list",
+      {},
+    );
     return result.tools;
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<McpToolCallResult> {
-    return this.#call<McpToolCallResult>("tools/call", { name, arguments: args });
+  async callTool(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<McpToolCallResult> {
+    return this.#call<McpToolCallResult>("tools/call", {
+      name,
+      arguments: args,
+    });
   }
 
   async #call<T>(method: string, params: Record<string, unknown>): Promise<T> {
@@ -56,7 +64,10 @@ export class McpClient {
 
     const body = (await response.json()) as JsonRpcResponse<T>;
     if ("error" in body) {
-      throw new McpError(method, body.error.message);
+      throw new McpError(
+        method,
+        `RPC error ${body.error.code}: ${body.error.message}`,
+      );
     }
     return body.result;
   }
@@ -68,10 +79,7 @@ export class McpClient {
   async #post(payload: Record<string, unknown>): Promise<Response> {
     const headers: Record<string, string> = {
       "content-type": "application/json",
-      // JSON only, honestly: #call parses response.json() unconditionally,
-      // so advertising text/event-stream would invite an SSE body this
-      // client cannot read. Django's /mcp/ answers JSON; add real SSE
-      // handling before widening this header.
+      // NOTE: Zagrajmy serves JSON. This client cannot consume SSE.
       accept: "application/json",
       authorization: `Bearer ${this.#config.readToken()}`,
       "mcp-protocol-version": PROTOCOL_VERSION,
@@ -80,10 +88,12 @@ export class McpClient {
 
     const response = await fetch(this.#config.mcpUrl, {
       method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(60_000),
       headers,
       body: JSON.stringify(payload),
     });
-    if (!response.ok && response.status !== 202) {
+    if (!response.ok) {
       throw new McpError(String(payload["method"]), `HTTP ${response.status}`);
     }
     return response;

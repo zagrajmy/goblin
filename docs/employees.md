@@ -2,15 +2,13 @@
 
 Decision record for the always-on agent employees. The living plan (richer,
 continuously updated, RPG-flavored) is a shared Claude artifact; this file is
-the engineering summary the repo can hold us to. Status: pre-implementation —
-the PostHog Prologue (analytics + error tracking the agents will watch) ships
-first, the agents follow.
+the engineering summary the repo can hold us to. The first [team Kobold](kobold.md) implements a subset of this plan.
 
 ## Decisions
 
 **Platform: Pi Durable on Rivet Actors.** Each agent instance is one Rivet
 Actor running Pi through [Pi Durable](https://rivet.dev/agents/docs/pi/)
-(`piDurable()` from `@rivet-dev/pi/durable`, over
+(`pi()` from `@rivet-dev/pi`, over
 `@earendil-works/pi-durable`). Every step — model call, tool call, task
 phase — is checkpointed to the actor's SQLite before the next begins, so a
 crash, an OOM or a deploy resumes the run instead of losing it. Idle actors
@@ -37,8 +35,7 @@ mirrors, no codemode layer: one surface, growth happens server-side. What
 Pi Durable on Rivet changes about that:
 
 - Extensions are `defineExtension` registries of `defineTool`s, not Pi CLI
-  extension files. The bridge scaffolding targets the CLI API today and has
-  to be retargeted; every community extension must be ported or replaced.
+  extension files. The Zagrajmy bridge uses Pi Durable's registry.
 - Every tool declares whether it is safe to replay after a crash. A
   Zagrajmy MCP tool is replay-unsafe unless the server marks it read-only or
   idempotent, so a crash mid-write reports "interrupted" instead of writing
@@ -49,11 +46,17 @@ Pi Durable on Rivet changes about that:
 - It is beta and roll-forward only: versions are pinned, and an actor's
   SQLite is backed up before any upgrade.
 
-**Gateway doctrine.** Two things are never outsourced: the auditor (an
-interceptor on every tool call — policy, approvals, audit log) and the
-secrets broker (an actor injecting short-lived credentials per call;
-nothing secret at rest with the agent). Pi Durable has no built-in approval
-flow, so approvals stay ours.
+**Access.** Each Discord channel is a separate Kobold with its own actor, tools
+and Zagrajmy token. The team is obeyed everywhere. A channel can also obey
+Discord roles, such as a convention's organizers, but only with an organizer
+token. Zagrajmy checks the token on every call. The bridge exposes every tool
+that token can reach. With an organizer token, a person approves each write in
+Discord first. No separate authorization actor. Each
+actor owns its pause switch. Keep credentials out of prompts and guest VMs.
+
+Connect third-party services through Executor when Goblin needs them.
+Verify connection isolation before granting access. Never share Goblin's
+credentials with Kobold or proxy Zagrajmy's per-event tokens through Executor.
 
 **Humans as MCP.** *Divine Intervention* (Fleshling): a real Discord DM to
 Piotr or Radek, reserved for blocking-and-important calls, with GitHub
@@ -94,17 +97,15 @@ with the Cloudflare Vite plugin, explicitly not Django.
 **Memory: not OptChat.** OptChat's compressed-tree chat memory was
 considered and is not used for either agent.
 
-**Auth & spend.** Pi is not Claude Code, so whether a Claude subscription
-token may drive it must be confirmed before relying on it. If it may, the
-subscription carries the agents while pre-revenue, and the flip to API keys
-happens when either revenue exists or agent usage rate-limits a human twice
-in one week. If it may not, model spend is a capped API key from the start.
+**Auth & spend.** Kobold runs on a ChatGPT plan through *Continue with
+ChatGPT*. One `chatgpt` actor owns the login and its refresh token. A metered API key is the alternative. Limit spend before using one.
 
 ## Where things live
 
 This repository, `zagrajmy/goblin`, holds the agents' own code and policy:
 
-- `extensions/goblin-zagrajmy/` — Pi extension scaffolding (MCP bridge).
+- `extensions/goblin-zagrajmy/` — Zagrajmy MCP bridge.
+- `server/` — Discord gateway, Kobold actor and hosted agentOS check.
 
 [zagrajmy/ludamus](https://github.com/zagrajmy/ludamus) keeps everything
 that describes or verifies ludamus itself:
@@ -122,7 +123,6 @@ that describes or verifies ludamus itself:
 - **Simulacrum graduation.** Graduating a persona needs an auditor
   exception, because the auditor refuses any action justified by simulated
   opinion alone.
-- **Subscription or API key.** See *Auth & spend*.
 - **Effect and Alchemy.** Alchemy now deploys Parley (ludamus #1481), with
   Effect confined to its stack file. Alchemy has no Rivet provider, so for
   the agents it can manage only what surrounds them: secrets, DNS, GitHub

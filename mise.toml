@@ -1,0 +1,17 @@
+[settings]
+# Fresh runners can't resolve the aube shim while installing aube itself.
+npm.package_manager = "npm"
+
+[tools]
+node = "26.15.1"
+# aube's preinstall fetches its platform binary.
+"npm:@endevco/aube" = { version = "2.13.0", npm_args = "--ignore-scripts=false" }
+age = "1.4.0"
+
+[tasks."config:encrypt"]
+description = "Encrypt kobold.json for everyone in kobold.recipients"
+run = "age --encrypt --armor -R kobold.recipients -o kobold.json.age kobold.json"
+
+[tasks."config:decrypt"]
+description = "Decrypt kobold.json.age with your SSH key, replacing kobold.json"
+run = 'age --decrypt -i "${KOBOLD_SSH_KEY:-$HOME/.ssh/id_ed25519}" -o kobold.json kobold.json.age'
