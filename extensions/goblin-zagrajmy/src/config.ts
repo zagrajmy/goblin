@@ -3,24 +3,25 @@ export type GoblinConfig = {
   readToken: () => string;
 };
 
-export function readConfig(env: NodeJS.ProcessEnv): GoblinConfig {
-  const url = new URL(env.ZAGRAJMY_MCP_URL ?? "");
+const tiers = new Map<string, "maintainer" | "organizer">([
+  ["/mcp/", "maintainer"],
+  ["/mcp/organizer/", "organizer"],
+]);
+
+export function readConfig(mcpUrl: string, token: string) {
+  const url = new URL(mcpUrl);
+  const tier = tiers.get(url.pathname);
   if (
     url.protocol !== "https:" ||
-    !["/mcp/", "/mcp/organizer/"].includes(url.pathname) ||
+    !tier ||
     url.username ||
     url.password ||
     url.search ||
     url.hash
   ) {
-    throw new Error("Expected an HTTPS /mcp/ or /mcp/organizer/ URL");
+    throw new Error(
+      "KOBOLD_CONFIG: mcp must be an HTTPS /mcp/ or /mcp/organizer/ URL",
+    );
   }
-  return {
-    mcpUrl: url.href,
-    readToken() {
-      const token = env.ZAGRAJMY_MCP_TOKEN?.trim();
-      if (!token) throw new Error("Missing ZAGRAJMY_MCP_TOKEN");
-      return token;
-    },
-  };
+  return { mcpUrl: url.href, tier, readToken: () => token };
 }

@@ -64,7 +64,10 @@ export class McpClient {
 
     const body = (await response.json()) as JsonRpcResponse<T>;
     if ("error" in body) {
-      throw new McpError(method, `RPC error ${body.error.code}`);
+      throw new McpError(
+        method,
+        `RPC error ${body.error.code}: ${body.error.message}`,
+      );
     }
     return body.result;
   }

@@ -1,9 +1,12 @@
 import type { ActorHandle } from "rivetkit/client";
-import { configure, type createRegistry } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  configure,
+  ConversationBusy,
+  type createRegistry,
+} from "@earendil-works/pi-durable";
 import { pi, type PiModelOptions } from "@rivet-dev/pi";
 import { privateOnly } from "./config";
-
-const noModel = "ChatGPT isn't connected. Run aube run chatgpt:login.";
 
 export function koboldActor(
   registry: ReturnType<typeof createRegistry>,
@@ -13,12 +16,32 @@ export function koboldActor(
   return pi({
     ...model,
     registry,
-    state: { paused: false },
+    state: { paused: false, switchedBy: "0" },
     onBeforeConnect: privateOnly(access),
     actions: {
       paused: (c) => c.state.paused,
-      setPaused(c, paused: boolean) {
+      // Discord message IDs grow over time, so a redelivered or late command
+      // can't undo a newer one.
+      setPaused(c, paused: boolean, messageId: string) {
+        if (BigInt(messageId) <= BigInt(c.state.switchedBy)) return;
         c.state.paused = paused;
+        c.state.switchedBy = messageId;
+      },
+      async admit(c, text: string, requestId: string) {
+        const root = await c.pi.root(BACKGROUND_CONTEXT);
+        // SAFETY: nothing may run between this check and submit, or a question
+        // could start after its channel was told Kobold is paused.
+        if (c.state.paused) return "paused" as const;
+        try {
+          await root.submit(
+            { type: "input", content: text, requestId, whenBusy: "reject" },
+            BACKGROUND_CONTEXT,
+          );
+        } catch (error) {
+          if (error instanceof ConversationBusy) return "busy" as const;
+          throw error;
+        }
+        return "admitted" as const;
       },
     },
     conversationCreated: (tx, conversation) =>
@@ -31,23 +54,29 @@ export function koboldActor(
 
 export function askKobold(
   actor: ActorHandle<ReturnType<typeof koboldActor>>,
-  hasModel: () => Promise<boolean> = async () => true,
+  problem: () => Promise<string | undefined> = async () => undefined,
 ) {
   return async function ask(text: string, requestId: string) {
     switch (text.toLowerCase()) {
       case "pause":
-        await actor.setPaused(true);
+        await actor.setPaused(true, requestId);
         return "Paused. I won't take new requests.";
       case "resume":
-        await actor.setPaused(false);
+        await actor.setPaused(false, requestId);
         return "Resumed.";
       case "status":
         if (await actor.paused()) return "Paused.";
-        return (await hasModel()) ? "Ready." : noModel;
+        return (await problem()) ?? "Ready.";
     }
-    if (await actor.paused())
-      return "Paused. Mention me with resume to continue.";
-    if (!(await hasModel())) return noModel;
+    const trouble = await problem();
+    if (trouble) return trouble;
+    switch (await actor.admit(text, requestId)) {
+      case "paused":
+        return "Paused. Mention me with resume to continue.";
+      case "busy":
+        return "I'm still working on the previous request, so I didn't start this one. Ask again when it's done.";
+    }
+    // Waits on the admitted request, which shares this ID.
     const result = await actor.prompt(text, { requestId, whenBusy: "reject" });
     console.info("kobold.answer", { requestId, status: result.status });
     if (result.status !== "done" || !result.text)

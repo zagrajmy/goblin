@@ -1,0 +1,17 @@
+{
+  "guild": "100000000000000000",
+  "team": ["100000000000000001", "100000000000000002"],
+  "channels": [
+    {
+      "id": "admin",
+      "channel": "100000000000000010",
+      "mcp": "https://zagrajmy.net/mcp/"
+    },
+    {
+      "id": "convention",
+      "channel": "100000000000000011",
+      "mcp": "https://convention.zagrajmy.net/mcp/organizer/",
+      "roles": ["100000000000000020"]
+    }
+  ]
+}

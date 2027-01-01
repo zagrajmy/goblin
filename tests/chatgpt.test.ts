@@ -50,11 +50,16 @@ test("a laptop sign-in is kept and refreshed by one private actor", async (t) =>
   );
 
   const access = randomUUID();
-  const instance = { id: randomUUID(), name: "Kobold Admin", access };
+  const key = [randomUUID()];
+  const instance = { name: "Kobold Admin", access };
   const registry = setup({
     use: {
       chatgpt: chatgptActor(access),
-      kobold: koboldActor(createRegistry(), instance, chatgptModel(instance)),
+      kobold: koboldActor(
+        createRegistry(),
+        instance,
+        chatgptModel(access, key),
+      ),
     },
     engineHost: "127.0.0.1",
     enginePort: 16430,
@@ -69,7 +74,6 @@ test("a laptop sign-in is kept and refreshed by one private actor", async (t) =>
     token: "default",
   });
   t.after(() => client.dispose());
-  const key = [instance.id];
   const login = client.chatgpt.getOrCreate(key, { params: access });
 
   assert.deepEqual(await login.list(), []);
@@ -115,7 +119,7 @@ test("a laptop sign-in is kept and refreshed by one private actor", async (t) =>
   }
   assert.deepEqual(grants, ["authorization_code", "refresh_token"]);
 
-  const kobold = client.kobold.getOrCreate([instance.id], { params: access });
+  const kobold = client.kobold.getOrCreate([randomUUID()], { params: access });
   const answer = await kobold.prompt("Hi", { requestId: "1" });
   assert.notEqual(answer.status, "done");
   assert.deepEqual([...new Set(modelCalls)], ["Bearer access-2"]);

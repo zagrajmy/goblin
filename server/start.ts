@@ -1,46 +1,68 @@
+import { readFile } from "node:fs/promises";
 import { createRegistry } from "@earendil-works/pi-durable";
-import type { PiModelOptions } from "@rivet-dev/pi";
 import { Client, Events, GatewayIntentBits } from "discord.js";
 import { setup, type Registry } from "rivetkit";
 import { createClient } from "rivetkit/client";
-import { zagrajmyTools, readConfig } from "../extensions/goblin-zagrajmy/src";
-import { discordTools, handleMention, type Team } from "./discord";
+import { zagrajmyTools } from "../extensions/goblin-zagrajmy/src";
+import { discordTools, handleMention } from "./discord";
 import { koboldActor, askKobold } from "./kobold";
-import { chatgptActor, chatgptModel } from "./chatgpt";
-import { readInstance, required, rivetConnection } from "./config";
+import { chatgptActor, chatgptModel, loginKey } from "./chatgpt";
+import {
+  readAccessKey,
+  readChannels,
+  required,
+  rivetConnection,
+} from "./config";
 
 const koboldId = "1586547614994927872";
 
-export type Kobolds = Registry<{
-  kobold: ReturnType<typeof koboldActor>;
-  chatgpt: ReturnType<typeof chatgptActor>;
-}>;
+type KoboldActor = ReturnType<typeof koboldActor>;
+
+export type Kobolds = Registry<
+  Record<`kobold-${string}`, KoboldActor> & {
+    chatgpt: ReturnType<typeof chatgptActor>;
+  }
+>;
 
 async function start() {
   const { env } = process;
-  const instance = readInstance(env);
+  const access = readAccessKey(env);
   const connection = rivetConnection(env, process.argv);
   const local = process.argv.includes("--local");
-  const team: Team = {
-    guild: required(env, "DISCORD_GUILD_ID"),
-    channel: required(env, "DISCORD_CHANNEL_ID"),
-    operators: new Set(
-      required(env, "DISCORD_OPERATOR_IDS")
-        .split(",")
-        .map((id) => id.trim()),
-    ),
-  };
+  const channels = readChannels(
+    await readFile(env.KOBOLD_CONFIG?.trim() || "kobold.json", "utf8"),
+    env,
+  );
   const botToken = required(env, "DISCORD_TOKEN");
   const apiKey = env.OPENAI_API_KEY?.trim();
-  const model: PiModelOptions = apiKey
+  const model = apiKey
     ? { model: "openai/gpt-5-mini", apiKeys: { openai: apiKey } }
-    : chatgptModel(instance);
+    : chatgptModel(access);
   const discord = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
   });
-  const tools = createRegistry();
-  tools.install((await zagrajmyTools(readConfig(env))).extension);
-  tools.install(discordTools(discord, team));
+
+  // Each channel gets its own actor type, so one channel's tools and token are
+  // never registered where another channel's conversation runs.
+  const kobolds: Record<`kobold-${string}`, KoboldActor> = {};
+  const offline = new Set<string>();
+  await Promise.all(
+    channels.map(async (channel) => {
+      const tools = createRegistry();
+      tools.install(discordTools(discord, channel));
+      try {
+        tools.install((await zagrajmyTools(channel.zagrajmy)).extension);
+      } catch {
+        console.error("kobold.zagrajmy_unavailable", { instance: channel.id });
+        offline.add(channel.id);
+      }
+      kobolds[`kobold-${channel.id}`] = koboldActor(
+        tools,
+        { name: channel.name, access },
+        model,
+      );
+    }),
+  );
 
   const registry = setup({
     ...(local
@@ -52,28 +74,38 @@ async function start() {
           token: connection.token,
         }
       : connection),
-    use: {
-      kobold: koboldActor(tools, instance, model),
-      chatgpt: chatgptActor(instance.access),
-    },
+    use: { ...kobolds, chatgpt: chatgptActor(access) },
   });
   await registry.startAndWait();
   const client = createClient<Kobolds>(connection);
-  const params = instance.access;
-  const actor = client.kobold.getOrCreate(
-    [instance.id, team.guild, team.channel],
-    { params },
-  );
-  const login = client.chatgpt.getOrCreate([instance.id], { params });
-  const ask = askKobold(
-    actor,
-    async () => !!apiKey || (await login.list()).length > 0,
+  const login = client.chatgpt.getOrCreate(loginKey, { params: access });
+  const teams = new Map(
+    channels.map((channel) => {
+      const actor = client[`kobold-${channel.id}`]!.getOrCreate(
+        [channel.guild, channel.channel],
+        { params: access },
+      );
+      const ask = askKobold(actor, async () => {
+        if (offline.has(channel.id))
+          return "I couldn't reach Zagrajmy when I started. Check this channel's token, then restart me.";
+        if (!apiKey && !(await login.list()).length)
+          return "ChatGPT isn't connected. Run aube run chatgpt:login.";
+      });
+      return [channel.channel, { channel, ask }];
+    }),
   );
 
   discord.on(Events.MessageCreate, async (message) => {
     try {
       if (discord.user?.id !== koboldId) return;
-      const reply = await handleMention(team, discord.user.id, message, ask);
+      const team = teams.get(message.channelId);
+      if (!team) return;
+      const reply = await handleMention(
+        team.channel,
+        discord.user.id,
+        message,
+        team.ask,
+      );
       if (reply) await message.reply(reply);
     } catch {
       console.error("kobold.request_failed", { messageId: message.id });
@@ -85,7 +117,8 @@ async function start() {
       process.exit(1);
     }
     console.info("kobold.ready", {
-      instance: instance.id,
+      instances: channels.map((channel) => channel.id),
+      offline: [...offline],
       rivet: local ? "local" : "cloud",
       billing: apiKey ? "api_key" : "chatgpt",
     });
@@ -94,10 +127,13 @@ async function start() {
 }
 
 start().catch((error) => {
+  const message = error instanceof Error ? error.message : "";
   console.error(
-    error instanceof Error && /^(Missing [A-Z_]+$|KOBOLD_)/.test(error.message)
-      ? error.message
-      : "Kobold startup failed. Check the server environment and service connectivity.",
+    /^(Missing [A-Z0-9_]+$|KOBOLD_)/.test(message)
+      ? message
+      : message.startsWith("ENOENT")
+        ? "No Kobold config. Copy kobold.example.json to kobold.json or set KOBOLD_CONFIG."
+        : "Kobold startup failed. Check the server environment and service connectivity.",
   );
   process.exit(1);
 });

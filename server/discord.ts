@@ -4,18 +4,25 @@ import type { Client, Message, MessageReplyOptions } from "discord.js";
 export type Team = {
   guild: string;
   channel: string;
-  operators: ReadonlySet<string>;
+  users: ReadonlySet<string>;
+  roles: ReadonlySet<string>;
 };
 type Incoming = Pick<Message, "guildId" | "channelId" | "id" | "content"> & {
   author: { id: string; bot: boolean };
+  member?: { roles: { cache: { has(id: string): boolean } } } | null;
 };
+
+function allowed({ users, roles }: Team, { author, member }: Incoming) {
+  if (author.bot) return false;
+  if (users.has(author.id)) return true;
+  return [...roles].some((id) => member?.roles.cache.has(id));
+}
 
 export function question(team: Team, bot: string, message: Incoming) {
   if (
     message.guildId !== team.guild ||
     message.channelId !== team.channel ||
-    message.author.bot ||
-    !team.operators.has(message.author.id)
+    !allowed(team, message)
   )
     return;
   const mention = new RegExp(`<@!?${bot}>`);
@@ -74,6 +81,13 @@ export function discordTools(discord: Client, team: Team) {
           }
           const bot = discord.user.id;
           const messages = await channel.messages.fetch({ limit: 25 });
+          // Fetched messages carry no member, which role checks need.
+          if (team.roles.size)
+            await Promise.allSettled(
+              [...new Set(messages.map((message) => message.author.id))].map(
+                (id) => channel.guild.members.fetch(id),
+              ),
+            );
           const mentions = messages
             .map((message) => question(team, bot, message))
             .filter(Boolean)

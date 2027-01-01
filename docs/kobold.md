@@ -1,9 +1,9 @@
-# Team Kobold
+# Kobold
 
-Run one Node process for one private Discord channel and one Zagrajmy identity.
-Operators can change event data. Everyone allowed in that channel can see the
-answers. Use a dedicated channel whose membership matches the MCP data's
-audience.
+One process serves several private Discord channels. Each channel is its own
+Kobold, with its own people, Zagrajmy token, tools and memory. Everyone who can
+see a channel can read the answers, so match its membership to what the token
+can reach.
 
 ## Local checks
 
@@ -19,34 +19,48 @@ aube test
 Tests start a local Rivet Engine on loopback port 16429. The Discord events,
 model responses and organizer MCP server are fixtures. No credentials needed.
 
-## Configure an instance
+## Configure channels
 
-Each Kobold instance serves one sphere, in one channel, with its own memory and
-ChatGPT login. The first is **Kobold Admin**, for the Zagrajmy team.
+Install **Kobold** (1586547614994927872) in the server with the bot scope. Grant
+View Channel, Read Message History and Send Messages only in its channels. No
+privileged intent is needed.
 
-Install **Kobold** (1586547614994927872) in the team server with the bot scope.
-Grant View Channel, Read Message History and Send Messages only in its channel.
-No privileged Message Content intent is needed for mentions.
+Copy `kobold.example.json` to `kobold.json`, which Git ignores, or point
+`KOBOLD_CONFIG` at another file:
+
+- `guild`: the Discord server.
+- `team`: user IDs that Kobold obeys in every channel.
+- `channels[].id`: names the Kobold, so `admin` is Kobold Admin. Changing it
+  starts a new one with no memory.
+- `channels[].channel`: the Discord channel.
+- `channels[].mcp`: `https://<sphere-domain>/mcp/organizer/` for one sphere, or
+  `/mcp/` for all of them.
+- `channels[].roles`, `channels[].users`: role and user IDs to obey here besides
+  the team.
+
+Use a role for convention organizers. Discord sends the author's roles with each
+message, so adding or removing the role applies to their next message. Anyone
+who can assign that role can grant access. Don't use the `discord_username` from
+a Zagrajmy profile as proof: people type it in themselves.
 
 Inject these into the server process, never into a VM or browser:
 
-- `KOBOLD_INSTANCE`: `admin`. Names the actors, so changing it starts a new
-  Kobold with no memory or login.
 - `KOBOLD_ACCESS_KEY`: a secret of 32 or more characters, such as
   `openssl rand -hex 32`. Every actor call must carry it.
 - `DISCORD_TOKEN`: Kobold's bot token, not the public key.
-- `DISCORD_GUILD_ID`, `DISCORD_CHANNEL_ID`, `DISCORD_OPERATOR_IDS`: server,
-  channel and comma-separated user IDs. Only these users may prompt or pause it.
 - `RIVET_NAMESPACE`, `RIVET_TOKEN`: a private Rivet Cloud namespace and its
   secret (`sk_`) token.
-- `ZAGRAJMY_MCP_URL`: `https://<sphere-domain>/mcp/organizer/` for one sphere, or
-  `/mcp/` for all of them. `ZAGRAJMY_MCP_TOKEN`: matching token. Rotate before
-  its 30-day expiry. Start Kobold Admin with an organizer token.
+- `ZAGRAJMY_MCP_TOKEN_<ID>`: one token per channel, such as
+  `ZAGRAJMY_MCP_TOKEN_ADMIN`. Dashes in the ID become underscores. Tokens expire
+  after 30 days. Restart Kobold after replacing one.
 
-Kobold gets every tool the token can reach, including writes and deletes, with
-no approval step. An organizer token writes to one event and can create events
-in its sphere. A maintainer token has superuser reach over every sphere: any
-operator can then change any of them from Discord.
+Kobold gets every tool its channel's token can reach, including writes and
+deletes, with no approval step. An organizer token writes to one event and can
+create events in its sphere. A maintainer token has superuser reach over every
+sphere, so Kobold refuses to start if a `/mcp/` channel lists `roles` or `users`.
+
+If Zagrajmy is unreachable at startup, that channel still answers `status`,
+`pause` and `resume`, but takes no questions until a restart.
 
 ## Run on Rivet Cloud
 
@@ -68,22 +82,23 @@ curl -X PUT "https://api.rivet.dev/pools/default?namespace=$RIVET_NAMESPACE" \
 
 ## Continue with ChatGPT
 
-With Kobold running, sign in from a computer with a browser. Use the same
-`KOBOLD_INSTANCE`, `KOBOLD_ACCESS_KEY`, `RIVET_NAMESPACE` and `RIVET_TOKEN`:
+One login serves every channel. With Kobold running, sign in from a computer
+with a browser. Use the same `KOBOLD_ACCESS_KEY`, `RIVET_NAMESPACE` and
+`RIVET_TOKEN`:
 
 ```sh
 aube run chatgpt:login
 ```
 
 Open the printed URL and approve ChatGPT plan usage. The browser returns to
-`127.0.0.1:1455` on that computer, and the login goes to the instance's
+`127.0.0.1:1455` on that computer, and the login goes to the
 `chatgpt` actor. Nothing is written to disk locally. The link expires after ten
 minutes.
 
 The actor refreshes the login and gives Kobold only the access token. The
 refresh token is stored unencrypted in the actor's database, so anyone with
-access to the Rivet namespace can read it. Every operator's questions count
-against the plan that signed in. OpenAI asks remotely hosted apps to
+access to the Rivet namespace can read it. Every channel's questions, organizers'
+included, count against the plan that signed in. OpenAI asks remotely hosted apps to
 [request access](https://openai.com/form/sign-in-with-chatgpt-interest/).
 
 `aube run chatgpt:logout` removes the login. Revoke the grant in ChatGPT settings
@@ -100,11 +115,12 @@ processes using the same bot.
 
 ## Talk to Kobold
 
-Ask `@kobold Jakie mamy wydarzenia?`. The actor keeps one conversation per
-instance and channel. Do not reuse the pair for another sphere. The Discord tool
-can read authorized mentions among the last 25 channel messages.
+Ask `@kobold Jakie mamy wydarzenia?`. Each channel keeps one conversation. While
+Kobold works on a request, it turns others in that channel away. It can read the
+requests addressed to it among the last 25 channel messages.
 
-`@kobold pause` stops new questions, not a running turn. `@kobold status` checks
+`@kobold pause` stops new questions in that channel, not a
+running turn. `@kobold status` checks
 the switch. `@kobold resume` reopens it. These don't call the model.
 
 Pi deduplicates submissions by Discord message ID. Discord nonces suppress

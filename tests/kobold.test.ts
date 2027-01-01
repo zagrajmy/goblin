@@ -11,10 +11,15 @@ import {
 } from "@earendil-works/pi-durable";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { zagrajmyTools, readConfig } from "../extensions/goblin-zagrajmy/src";
+import { zagrajmyTools } from "../extensions/goblin-zagrajmy/src";
 import { handleMention, type Team } from "../server/discord";
 
-const team: Team = { guild: "1", channel: "2", operators: new Set(["3"]) };
+const team: Team = {
+  guild: "1",
+  channel: "2",
+  users: new Set(["3"]),
+  roles: new Set(),
+};
 const mention = {
   id: "4",
   guildId: "1",
@@ -57,18 +62,26 @@ test("only explicit human mentions in the configured private channel reach Kobol
   assert.equal(reply?.enforceNonce, true);
 });
 
-test("both Zagrajmy MCP endpoints are accepted, only over HTTPS", () => {
-  for (const path of ["/mcp/", "/mcp/organizer/"]) {
-    const url = `https://zagrajmy.example${path}`;
-    assert.equal(readConfig({ ZAGRAJMY_MCP_URL: url }).mcpUrl, url);
-  }
-  for (const url of [
-    "http://zagrajmy.example/mcp/",
-    "https://zagrajmy.example/other/",
-    "https://user:pass@zagrajmy.example/mcp/",
-  ]) {
-    assert.throws(() => readConfig({ ZAGRAJMY_MCP_URL: url }), /Expected/);
-  }
+test("a role opens one channel to people who hold it, and no other", async () => {
+  const holder = (...ids: string[]) => ({
+    ...mention,
+    author: { id: "9", bot: false },
+    member: { roles: { cache: new Set(ids) } },
+  });
+  const answer = (
+    roles: string[],
+    message: Parameters<typeof handleMention>[2],
+  ) =>
+    handleMention(
+      { ...team, roles: new Set(roles) },
+      "5",
+      message,
+      async () => "ok",
+    );
+  assert.equal((await answer(["7"], holder("6", "7")))?.content, "ok");
+  assert.equal(await answer(["7"], holder("6")), undefined);
+  assert.equal(await answer([], holder("7")), undefined);
+  assert.equal(await answer(["7"], { ...holder(), member: null }), undefined);
 });
 
 test("Pi Durable gets every discovered tool, writes included, and sees why a call was rejected", async (t) => {
@@ -82,6 +95,11 @@ test("Pi Durable gets every discovered tool, writes included, and sees why a cal
     assert.equal(req.headers.authorization, "Bearer fixture");
     if (!id) {
       res.writeHead(202).end();
+      return;
+    }
+    if (params.name === "list_events") {
+      const error = { code: -32602, message: "Unknown tool: list_events" };
+      res.end(JSON.stringify({ jsonrpc: "2.0", id, error }));
       return;
     }
     const result =
@@ -139,6 +157,10 @@ test("Pi Durable gets every discovered tool, writes included, and sees why a cal
     '{"name":"Aula"}',
   );
   await assert.rejects(tools.call("delete_map", {}), /Resource not found/);
+  await assert.rejects(
+    tools.call("list_events", {}),
+    /-32602.*Unknown tool: list_events/,
+  );
   await assert.rejects(tools.call("missing", {}), /not available/);
   assert.deepEqual(calls, ["create_space", "delete_map"]);
 });

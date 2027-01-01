@@ -12,6 +12,10 @@ import { db, type RawAccess } from "rivetkit/db";
 import { privateOnly } from "./config";
 
 const provider = "openai";
+
+/** Every channel shares one ChatGPT login. */
+export const loginKey = ["kobold"];
+
 // Pi rejects a refreshed token that expires within five minutes.
 const minValidityMs = 10 * 60_000;
 
@@ -77,7 +81,7 @@ async function renew(credential: Credential) {
   return credentials.read(provider);
 }
 
-/** Owns one instance's ChatGPT login. The refresh token never leaves it. */
+/** Owns Kobold's ChatGPT login. The refresh token never leaves it. */
 export function chatgptActor(access: string) {
   return actor({
     db: db({
@@ -126,17 +130,14 @@ export function chatgptActor(access: string) {
   });
 }
 
-/** Runs an agent on the login its instance's `chatgpt` actor holds. */
-export function chatgptModel(instance: {
-  id: string;
-  access: string;
-}): PiModelOptions {
+/** Runs an agent on the login the `chatgpt` actor holds. */
+export function chatgptModel(access: string, key = loginKey): PiModelOptions {
   return {
     model: "openai/gpt-6-sol",
     credentials: (c) =>
       c
         .client<Registry<{ chatgpt: ReturnType<typeof chatgptActor> }>>()
-        .chatgpt.getOrCreate([instance.id], { params: instance.access }),
+        .chatgpt.getOrCreate(key, { params: access }),
   };
 }
 

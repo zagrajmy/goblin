@@ -46,10 +46,12 @@ Pi Durable on Rivet changes about that:
 - It is beta and roll-forward only: versions are pinned, and an actor's
   SQLite is backed up before any upgrade.
 
-**Access.** The Discord gateway restricts who can invoke Kobold. Zagrajmy
-checks the organizer token on every call. The bridge exposes every
-tool that token can reach, writes included. No separate authorization actor.
-The actor owns its pause switch. Keep credentials out of prompts and guest VMs.
+**Access.** Each Discord channel is a separate Kobold with its own actor, tools
+and Zagrajmy token. The team is obeyed everywhere. A channel can also obey
+Discord roles, such as a convention's organizers, but only with an organizer
+token. Zagrajmy checks the token on every call. The bridge exposes every tool
+that token can reach, writes included. No separate authorization actor. Each
+actor owns its pause switch. Keep credentials out of prompts and guest VMs.
 
 Connect third-party services through Executor when Goblin needs them.
 Verify connection isolation before granting access. Never share Goblin's
@@ -95,8 +97,7 @@ with the Cloudflare Vite plugin, explicitly not Django.
 considered and is not used for either agent.
 
 **Auth & spend.** Kobold runs on a ChatGPT plan through *Continue with
-ChatGPT*. One `chatgpt` actor per instance owns the login and its refresh
-token. A metered API key is the alternative. Limit spend before using one.
+ChatGPT*. One `chatgpt` actor owns the login and its refresh token. A metered API key is the alternative. Limit spend before using one.
 
 ## Where things live
 
