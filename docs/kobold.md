@@ -18,6 +18,8 @@ aube test
 
 Tests start a local Rivet Engine on loopback port 16429. The Discord events,
 model responses and organizer MCP server are fixtures. No credentials needed.
+Stop a local Kobold first: Rivet Engines on one machine share storage, and the
+second one hangs.
 
 ## Configure channels
 
